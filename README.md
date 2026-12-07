@@ -137,6 +137,25 @@ docker compose down -v      # 连同数据卷一起删除（清空 flows / AI �
 docker build -t caishenao11/node-red-ai:latest .
 ```
 
+#### 从 `master` 自动发布到 Docker Hub
+
+`master` 收到新提交（包括合并 PR）时，[Publish Docker image](.github/workflows/docker-publish.yml) 使用根目录的 `Dockerfile` 构建 `linux/amd64` 镜像，并将 `latest` 和 `sha-<完整提交 SHA>` 两个标签推送至 `caishenao11/node-red-ai`。短时间连续更新时，新发布会取消未完成的旧发布。
+
+首次发布前，用对该 Docker Hub 仓库有推送权限的账号创建具有写权限的访问令牌，再用 GitHub CLI 将其存为仓库的 Actions Secret。命令会交互式提示输入令牌；不要将令牌写入代码或命令行参数。
+
+```bash
+gh secret set DOCKERHUB_TOKEN --repo caishenao/node-red-ai
+```
+
+默认以 `caishenao11` 登录 Docker Hub。如果使用另一个同样有推送权限的账号，请在 GitHub 仓库中设置 Actions Variable `DOCKERHUB_USERNAME` 为该账号名；推送目标不变。
+
+工作流合入 `master` 后，若是补配凭据，可以手动发布当前 `master`，无需再制造一个提交：
+
+```bash
+gh workflow run docker-publish.yml --ref master --repo caishenao/node-red-ai
+gh run list --workflow docker-publish.yml --branch master --repo caishenao/node-red-ai
+```
+
 ### 配置 AI 服务
 
 | 字段 | 示例 |

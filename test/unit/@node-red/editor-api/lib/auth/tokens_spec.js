@@ -116,6 +116,28 @@ describe("api/auth/tokens", function() {
             });
 
         });
+
+        it('does not return a token inherited from Object.prototype', async function() {
+            await Tokens.init({
+                tokens: [{
+                    token: "1234",
+                    user: "fred",
+                }]
+            },{
+                getSessions:function() {
+                    return Promise.resolve({"5678":{"user":"fred","expires":Date.now()+10000}});
+                }
+            });
+            Object.prototype.pollutedToken = { user: "admin", scope: "*", expires: Date.now()+10000 };
+            try {
+                should.not.exist(await Tokens.get("pollutedToken"));
+                should.not.exist(await Tokens.get("constructor"));
+                should.not.exist(await Tokens.get("__proto__"));
+                should.not.exist(await Tokens.get("hasOwnProperty"));
+            } finally {
+                delete Object.prototype.pollutedToken;
+            }
+        });
     });
 
     describe("#create",function() {
@@ -153,6 +175,137 @@ describe("api/auth/tokens", function() {
         });
     });
 
+    describe('Exchange code for token', function () {
+        it('creates a token with an exchange code', function (done) {
+            let savedSession;
+            Tokens.init({sessionExpiryTime: 10, exchangeCodeExpiryTime: 0.5},{
+                getSessions:function() {
+                    return Promise.resolve({});
+                },
+                saveSessions:function(sess) {
+                    savedSession = sess;
+                    return Promise.resolve();
+                }
+            });
+            Tokens.create("user", "client", "scope", true).then(function(token) {
+                // When created with an exchange code, the session should not be saved until the code is exchanged
+                should.not.exist(savedSession);
+                token.should.have.a.property('exchangeCode');
+
+                return Tokens.exchangeCodeForToken(token.exchangeCode).then(function(tokenResponse) {
+                    tokenResponse.should.have.a.property('accessToken');
+                    tokenResponse.should.have.a.property('expires_in');
+                    should.exist(savedSession);
+                    var sessionKeys = Object.keys(savedSession);
+                    sessionKeys.should.have.lengthOf(1);
+                    savedSession[sessionKeys[0]].should.have.a.property('user','user');
+                    savedSession[sessionKeys[0]].should.have.a.property('client','client');
+                    savedSession[sessionKeys[0]].should.have.a.property('scope','scope');
+                    savedSession[sessionKeys[0]].should.have.a.property('expires');
+                })
+            }).then(done).catch(err => {
+                done(err)
+            })
+        })
+        it('cannot exchange an invalid code', function (done) {
+            let savedSession;
+            Tokens.init({sessionExpiryTime: 10, exchangeCodeExpiryTime: 0.5},{
+                getSessions:function() {
+                    return Promise.resolve({});
+                },
+                saveSessions:function(sess) {
+                    savedSession = sess;
+                    return Promise.resolve();
+                }
+            });
+            Tokens.create("user", "client", "scope", true).then(function(token) {
+                // When created with an exchange code, the session should not be saved until the code is exchanged
+                should.not.exist(savedSession);
+                token.should.have.a.property('exchangeCode');
+                return Tokens.exchangeCodeForToken('invalid').then(function(tokenResponse) {
+                    throw new Error("Should not have exchanged an invalid code");
+                }).catch(err => {
+                    err.toString().should.match(/Invalid exchange code/);
+                })
+            }).then(done).catch(err => {
+                done(err)
+            })
+        })
+        it('cannot exchange an expired code', function (done) {
+            let savedSession;
+            Tokens.init({sessionExpiryTime: 10, exchangeCodeExpiryTime: 0.1},{
+                getSessions:function() {
+                    return Promise.resolve({});
+                },
+                saveSessions:function(sess) {
+                    savedSession = sess;
+                    return Promise.resolve();
+                }
+            });
+            Tokens.create("user", "client", "scope", true).then(function(token) {
+                // When created with an exchange code, the session should not be saved until the code is exchanged
+                should.not.exist(savedSession);
+                token.should.have.a.property('exchangeCode');
+                return new Promise(resolve => setTimeout(resolve, 200)).then(() => {
+                    return Tokens.exchangeCodeForToken(token.exchangeCode).then(function(tokenResponse) {
+                        throw new Error("Should not have exchanged an invalid code");
+                    }).catch(err => {
+                        err.toString().should.match(/Invalid exchange code/);
+                    })
+                })
+            }).then(done).catch(err => {
+                done(err)
+            })
+        })
+        it('cannot exchange a code twice', function (done) {
+            let savedSession;
+            Tokens.init({sessionExpiryTime: 10, exchangeCodeExpiryTime: 0.1},{
+                getSessions:function() {
+                    return Promise.resolve({});
+                },
+                saveSessions:function(sess) {
+                    savedSession = sess;
+                    return Promise.resolve();
+                }
+            });
+            Tokens.create("user", "client", "scope", true).then(function(token) {
+                // When created with an exchange code, the session should not be saved until the code is exchanged
+                should.not.exist(savedSession);
+                token.should.have.a.property('exchangeCode');
+                return Tokens.exchangeCodeForToken(token.exchangeCode).then(function(tokenResponse) {
+                    tokenResponse.should.have.a.property('accessToken');
+                    tokenResponse.should.have.a.property('expires_in');
+                    return Tokens.exchangeCodeForToken(token.exchangeCode).then(function(tokenResponse) {
+                        throw new Error("Should not have been able to exchange the same code twice");
+                    }).catch(err => {
+                        err.toString().should.match(/Invalid exchange code/);
+                    })
+                }).catch(err => {
+                    err.toString().should.match(/Invalid exchange code/);
+                })
+            }).then(done).catch(err => {
+                done(err)
+            })
+        })
+        it('cannot exchange a code inherited from Object.prototype', async function () {
+            await Tokens.init({sessionExpiryTime: 10, exchangeCodeExpiryTime: 0.5},{
+                getSessions:function() {
+                    return Promise.resolve({});
+                },
+                saveSessions:function(sess) {
+                    return Promise.resolve();
+                }
+            });
+            Object.prototype.pollutedCode = { accessToken: "pollutedToken", user: "admin", scope: "*", exchangeCodeExpires: Date.now()+10000 };
+            try {
+                await Tokens.exchangeCodeForToken("pollutedCode").should.be.rejectedWith(/Invalid exchange code/);
+                await Tokens.exchangeCodeForToken("__proto__").should.be.rejectedWith(/Invalid exchange code/);
+            } finally {
+                delete Object.prototype.pollutedCode;
+            }
+        })
+    })
+
     describe("#revoke", function() {
         it('revokes a token', function(done) {
             var savedSession;
@@ -174,6 +327,46 @@ describe("api/auth/tokens", function() {
                     }
                 });
             });
+        });
+        it('notifies session expiry listeners when a token is revoked', function(done) {
+            var expiredSessions = [];
+            Tokens.init({},{
+                getSessions:function() {
+                    return Promise.resolve({"1234":{"user":"fred","accessToken":"1234","expires":Date.now()+1000}});
+                },
+                saveSessions:function(sess) {
+                    return Promise.resolve();
+                }
+            }).then(function() {
+                Tokens.onSessionExpiry(function(session) {
+                    expiredSessions.push(session);
+                });
+                return Tokens.revoke("1234");
+            }).then(function() {
+                expiredSessions.should.have.length(1);
+                expiredSessions[0].should.have.property("accessToken","1234");
+                expiredSessions[0].should.have.property("user","fred");
+                done();
+            }).catch(done);
+        });
+        it('does not notify session expiry listeners for an unknown token', function(done) {
+            var expiredSessions = [];
+            Tokens.init({},{
+                getSessions:function() {
+                    return Promise.resolve({"1234":{"user":"fred","accessToken":"1234","expires":Date.now()+1000}});
+                },
+                saveSessions:function(sess) {
+                    return Promise.resolve();
+                }
+            }).then(function() {
+                Tokens.onSessionExpiry(function(session) {
+                    expiredSessions.push(session);
+                });
+                return Tokens.revoke("5678");
+            }).then(function() {
+                expiredSessions.should.have.length(0);
+                done();
+            }).catch(done);
         });
     });
 

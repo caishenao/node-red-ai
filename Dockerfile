@@ -4,7 +4,7 @@
 # Multi-stage build: editor-client + sass are compiled in `builder`,
 # only the runtime tree is copied into the final image.
 
-ARG NODE_VERSION=18-bookworm-slim
+ARG NODE_VERSION=24-bookworm-slim
 
 # ---------- builder ----------
 FROM node:${NODE_VERSION} AS builder
@@ -27,11 +27,11 @@ COPY packages/node_modules/@node-red/registry/package.json packages/node_modules
 COPY packages/node_modules/@node-red/runtime/package.json packages/node_modules/@node-red/runtime/
 COPY packages/node_modules/@node-red/util/package.json packages/node_modules/@node-red/util/
 
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 
 # Now bring in the rest of the source and run the build.
 COPY . .
-RUN npx grunt build
+RUN npm run build
 
 # Drop dev deps so we can copy a slim node_modules into the runtime stage.
 RUN npm prune --omit=dev --no-audit --no-fund

@@ -15,6 +15,7 @@
  **/
 
 var ws = require("ws");
+var net = require("net");
 var should = require("should");
 var helper = require("node-red-node-test-helper");
 var websocketNode = require("nr-test-utils").require("@node-red/nodes/core/network/22-websocket.js");
@@ -196,6 +197,44 @@ describe('websocket Node', function() {
             });
         });
 
+        it('should receive wholemsg when data is null', function(done) {
+            var flow = [
+                { id: "n1", type: "websocket-listener", path: "/ws", wholemsg: "true" },
+                { id: "n2", type: "websocket in", server: "n1", wires: [["n3"]] },
+                { id: "n3", type: "helper" }];
+            helper.load(websocketNode, flow, function() {
+                createClient("n1").then(function(sock) {
+                    helper.getNode("n3").on("input", function(msg) {
+                        msg.should.have.property("payload", null);
+                        msg.should.have.property("_session");
+                        done();
+                    });
+                    sock.send('null');
+                }).catch(function(err) {
+                    done(err);
+                });
+            });
+        });
+
+        it('should receive wholemsg when data is an array', function(done) {
+            var flow = [
+                { id: "n1", type: "websocket-listener", path: "/ws", wholemsg: "true" },
+                { id: "n2", type: "websocket in", server: "n1", wires: [["n3"]] },
+                { id: "n3", type: "helper" }];
+            helper.load(websocketNode, flow, function() {
+                createClient("n1").then(function(sock) {
+                    helper.getNode("n3").on("input", function(msg) {
+                        msg.should.have.property("payload", [1,2]);
+                        msg.should.have.property("_session");
+                        done();
+                    });
+                    sock.send('[1,2]');
+                }).catch(function(err) {
+                    done(err);
+                });
+            });
+        });
+
         it('should send', function(done) {
             var flow = [
                 { id: "n1", type: "websocket-listener", path: "/ws" },
@@ -331,6 +370,30 @@ describe('websocket Node', function() {
                 });
             });
         });
+
+        it('should close socket for an upgrade request with a malformed url', function(done) {
+            var flow = [{ id: "n1", type: "websocket-listener", path: "/ws" }];
+            helper.load(websocketNode, flow, function() {
+                var serverUrl = new URL(helper.url());
+                var client = net.connect(serverUrl.port, serverUrl.hostname, function() {
+                    client.write('GET http://[::1/ws HTTP/1.1\r\n'+
+                        'Host: a\r\n'+
+                        'Connection: Upgrade\r\n'+
+                        'Upgrade: websocket\r\n'+
+                        'Sec-WebSocket-Version: 13\r\n'+
+                        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+                });
+                client.on("error", function() {});
+                client.on("close", function() {
+                    // Check the listener is still accepting connections
+                    createClient("n1").then(function() {
+                        done();
+                    }).catch(function(err) {
+                        done(err);
+                    });
+                });
+            });
+        });
     });
 
     describe('websocket-client', function() {
@@ -381,7 +444,9 @@ describe('websocket Node', function() {
         it('should connect to server', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "n3", type: "websocket out", client: "n2" }
+            ];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function(sock) {
                     done();
@@ -393,7 +458,8 @@ describe('websocket Node', function() {
         it('should initiate with subprotocol', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws"), subprotocol: "testprotocol" }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws"), subprotocol: "testprotocol" },
+                { id: "n3", type: "websocket out", client: "n2" }];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function (sock) {
                     sock.should.have.property("protocol", "testprotocol")
@@ -405,7 +471,8 @@ describe('websocket Node', function() {
         it('should close on delete', function(done) {
             var flow = [
                 { id: "server", type: "websocket-listener", path: "/ws" },
-                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") }];
+                { id: "n2", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "n3", type: "websocket out", client: "n2" }];
             helper.load(websocketNode, flow, function() {
                 getSocket('server').on('connection', function(sock) {
                     sock.on('close', function() {
@@ -463,6 +530,42 @@ describe('websocket Node', function() {
                 });
                 helper.getNode("n3").on("input", function(msg) {
                     msg.should.have.property("payload", "hello");
+                    done();
+                });
+            });
+        });
+
+        it('should receive wholemsg when data is null', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "n1", type: "websocket-client", path: getWsUrl("/ws"), wholemsg: "true" },
+                { id: "n2", type: "websocket in", client: "n1", wires: [["n3"]] },
+                { id: "n3", type: "helper" }];
+            helper.load(websocketNode, flow, function() {
+                getSocket('server').on('connection', function(sock) {
+                    sock.send('null');
+                });
+                helper.getNode("n3").on("input", function(msg) {
+                    msg.should.have.property("payload", null);
+                    msg.should.have.property("_session");
+                    done();
+                });
+            });
+        });
+
+        it('should receive wholemsg when data is an array', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "n1", type: "websocket-client", path: getWsUrl("/ws"), wholemsg: "true" },
+                { id: "n2", type: "websocket in", client: "n1", wires: [["n3"]] },
+                { id: "n3", type: "helper" }];
+            helper.load(websocketNode, flow, function() {
+                getSocket('server').on('connection', function(sock) {
+                    sock.send('[1,2]');
+                });
+                helper.getNode("n3").on("input", function(msg) {
+                    msg.should.have.property("payload", [1,2]);
+                    msg.should.have.property("_session");
                     done();
                 });
             });
@@ -527,6 +630,60 @@ describe('websocket Node', function() {
                 getSocket("n1").on('open', function(){
                     helper.getNode("n3").send({
                         text: "hello"
+                    });
+                });
+            });
+        });
+
+        it('should keep a single connection when in and out share a client', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "client", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "out1", type: "websocket out", client: "client" },
+                { id: "in1", type: "websocket in", client: "client", wires: [[]] }
+            ];
+            helper.load(websocketNode, flow, function() {
+                var opens = 0;
+                getSocket('server').on('connection', function() {
+                    opens++;
+                });
+                setTimeout(function() {
+                    try {
+                        opens.should.equal(1);
+                        Object.keys(helper.getNode("server")._clients).should.have.length(1);
+                        done();
+                    } catch (err) {
+                        done(err);
+                    }
+                }, 200);
+            });
+        });
+
+        it('should not add a connection when the client flow is redeployed', function(done) {
+            var flow = [
+                { id: "server", type: "websocket-listener", path: "/ws" },
+                { id: "client", type: "websocket-client", path: getWsUrl("/ws") },
+                { id: "out1", type: "websocket out", client: "client" },
+                { id: "in1", type: "websocket in", client: "client", wires: [[]] }
+            ];
+            helper.load(websocketNode, flow, function() {
+                getSocket('server').on('connection', function() {
+                    helper.setFlows(flow, "full", {}).then(function() {
+                        var opens = 0;
+                        getSocket('server').on('connection', function() {
+                            opens++;
+                        });
+                        setTimeout(function() {
+                            try {
+                                opens.should.equal(1);
+                                Object.keys(helper.getNode("server")._clients).should.have.length(1);
+                                done();
+                            } catch (err) {
+                                done(err);
+                            }
+                        }, 300);
+                    }).catch(function(err) {
+                        done(err);
                     });
                 });
             });

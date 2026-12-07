@@ -72,11 +72,13 @@ AI 不再贴 JSON，而是通过工具直接读写画布：
 
 ### 本地运行
 
+从源码运行需要 Node.js 22.9 或更新版本。
+
 ```bash
 git clone https://github.com/caishenao/node-red-ai.git
 cd node-red-ai
-npm install
-npx grunt build
+npm ci
+npm run build
 node packages/node_modules/node-red/red.js --userDir .userdir --port 1880
 ```
 
@@ -129,7 +131,7 @@ docker compose down -v      # 连同数据卷一起删除（清空 flows / AI �
 
 #### 本地构建（可选）
 
-仓库根目录提供了完整的 fork 自构建 `Dockerfile`（多阶段：builder 跑 `npm install + grunt build`，runtime 仅保留运行时产物）。需要从当前源码重新构建时：
+仓库根目录提供了完整的 fork 自构建 `Dockerfile`（多阶段：builder 跑 `npm ci` 和 `npm run build`，runtime 仅保留运行时产物）。需要从当前源码重新构建时：
 
 ```bash
 docker build -t caishenao11/node-red-ai:latest .
@@ -209,5 +211,5 @@ tags: mqtt, http
 
 ## 致谢
 
-- [Node-RED](https://github.com/node-red/node-red) — 上游项目
+- [Node-RED](https://github.com/node-red/node-red) — 上游项目，详见 [上游 README](./README-upstream.md)
 - [Anthropic Claude](https://www.anthropic.com/) / [OpenAI](https://openai.com/) — LLM 服务

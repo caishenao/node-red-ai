@@ -127,7 +127,27 @@ docker compose down         # 停止（保留数据卷 node-red-ai-data）
 docker compose down -v      # 连同数据卷一起删除（清空 flows / AI 配置 / 技能）
 ```
 
-如需把数据放到宿主机目录，把 `docker-compose.yml` 里 `volumes` 改成 `- ./userdir:/data`，并 `mkdir -p userdir && chown 1000:1000 userdir`（容器内是 UID 1000 的 `node` 用户）。
+如需把数据放到宿主机目录，用 `- ./userdir:/data` 替换 `ai-data:/data`。首次部署时先创建专用的 `./userdir` 并授权容器写入，不要依赖 Docker 自动创建目录。常规 Linux Docker 环境下可执行 `mkdir -p ./userdir && sudo chown 1000:1000 ./userdir`。已有数据请先备份并迁移，切勿直接改用空目录。
+
+#### 排查 `/data/settings.js` 权限错误
+
+如果启动时报 `EACCES ... /data/settings.js`，先检查 `/data` 的实际挂载。镜像默认以 `1000:1000` 运行；已有 Docker 卷或宿主机目录挂载到 `/data` 后，使用的是挂载自身的权限，而不是镜像内目录的权限。
+
+```bash
+docker inspect --format '{{json .Mounts}}' node-red-ai
+```
+
+找到 `Destination` 为 `/data` 的条目。若 `RW` 为 `false`，先把该挂载改为可写，再按原配置重建容器。若使用本项目的默认命名卷（`Type` 为 `volume`、`Name` 为 `node-red-ai-data`、`RW` 为 `true`），且卷的所有权不匹配，**先备份卷数据**，再按顺序执行以下命令（适用于 README 的 `docker run` 和 Compose 启动方式）。只有 `chown` 成功后才执行最后一步：
+
+```bash
+docker stop node-red-ai
+docker run --rm --network none --user 0:0 --entrypoint chown --mount type=volume,source=node-red-ai-data,target=/data caishenao11/node-red-ai:latest -hR 1000:1000 /data
+docker start node-red-ai
+```
+
+这只修正原卷属主，不删除 `flows.json`、AI 配置或技能；应用仍以非 root 用户运行。**不要用 `docker compose down -v` 修复权限。**
+
+如果 `Type` 为 `bind`，确认 `Source` 是 Node-RED 专用的宿主机目录。常规 Linux Docker 环境下，停止容器并备份后，可对该目录执行 `sudo chown -hR 1000:1000 <实际挂载目录>`，再按原配置启动。NAS、Docker Desktop 或启用了 UID 映射的环境，请在宿主机侧给容器映射后的用户授权，不要把容器长期改为 root。
 
 #### 本地构建（可选）
 

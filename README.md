@@ -14,8 +14,11 @@
 - 右上角操作：清空当前会话 / 技能管理 / AI 设置
 
 ### 2. 多 Provider 接入
-- **OpenAI 兼容**（OpenAI、DeepSeek、Moonshot、SiliconFlow 等）
+- **OpenAI Chat Completions**（OpenAI 及兼容服务，如 DeepSeek、Moonshot、SiliconFlow）
+- **OpenAI Responses**
 - **Anthropic Claude**（claude-sonnet-4-6、claude-opus-4-7 等）
+- **Google Gemini**
+- AI 侧栏默认启用流式输出，回复随生成显示，可在 AI 设置中关闭。
 - API Key 用 AES-256-GCM 加密存储在 `<userDir>/ai-config.json`，前端只能看到尾部 hint
 
 ### 3. Agent 模式（Cursor 风格的工具调用）
@@ -160,10 +163,13 @@ gh run list --workflow docker-publish.yml --branch master --repo caishenao/node-
 
 | 字段 | 示例 |
 |------|------|
-| 服务商 | OpenAI 兼容 / Anthropic Claude |
-| 模型 | `gpt-4o-mini`、`deepseek-chat`、`claude-sonnet-4-6` |
-| Base URL | `https://api.openai.com`、`https://api.deepseek.com`、`https://api.anthropic.com` |
+| 服务商 | OpenAI Chat Completions / OpenAI Responses / Anthropic Claude / Google Gemini |
+| 模型 | `gpt-4o-mini`、`deepseek-chat`、`claude-sonnet-4-6`、`gemini-2.5-flash` |
+| Base URL | 留空使用服务商默认地址，也可以填写兼容网关地址或带版本的 API 根地址，如 `https://api.openai.com/v1` |
 | API Key | sk-... |
+| 启用流式输出 | 默认勾选 |
+
+点击 **测试 AI 连接** 可用表单当前设置发起一次模型请求。启用流式输出时，测试结果会提示是否收到了流式文本。测试不会保存配置。
 
 ## 目录结构
 
@@ -191,8 +197,9 @@ packages/node_modules/@node-red/
 |------|------|------|
 | GET  | `/ai/config` | 读取配置（API Key 已脱敏） |
 | POST | `/ai/config` | 保存配置 |
-| POST | `/ai/chat` | 普通对话 |
-| POST | `/ai/agent` | Agent 模式（带工具调用） |
+| POST | `/ai/config/test` | 使用表单配置测试模型连接并返回实际是否收到流式文本 |
+| POST | `/ai/chat` | 普通对话，传入 `"stream": true` 可接收 SSE |
+| POST | `/ai/agent` | Agent 模式（带工具调用），传入 `"stream": true` 可接收 SSE |
 | POST | `/ai/parse-protocol` | 解析协议文档 |
 | POST | `/ai/generate-subflow` | 从协议生成子流程 |
 | GET  | `/ai/skills` | 列出已安装技能 |

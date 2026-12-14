@@ -8,7 +8,8 @@
 #
 # Persistence: ai-data is a named volume mapped to /data inside the container.
 # On the host it lives under Docker's storage root (e.g. /var/lib/docker/volumes/...).
-# To use a host directory instead, see the commented `bind` block below.
+# For a host bind mount, create the dedicated directory before starting Compose
+# and give the container user (UID/GID 1000:1000) write access. See README.md.
 
 services:
   node-red-ai:
@@ -18,7 +19,7 @@ services:
       - "1880:1880"
     volumes:
       - ai-data:/data
-      # - ./userdir:/data    # bind-mount alternative: keep flows.json + ai-config.json on the host
+      # - ./userdir:/data    # replace ai-data:/data only after preparing ./userdir
     environment:
       - TZ=Asia/Shanghai
       # - NODE_RED_CREDENTIAL_SECRET=change-me   # set this to make credentials portable across volumes
